@@ -46,6 +46,8 @@ from exilelens.ui.window_policy import WindowInteractionPolicy, apply_native_ext
 
 logger = logging.getLogger(__name__)
 
+NOTICE_AUTO_HIDE_MS = 5000
+
 
 class OverlayWindow(QWidget):
     #: UF-02: "Open results" on the Upgrades search line.
@@ -310,6 +312,8 @@ class OverlayWindow(QWidget):
         fires once per real Item Check before any paint.
         """
         self._visibility.authorize(reason, request_id)
+        # The time of an earlier window must not close the one this request opens.
+        self._auto_hide_timer.stop()
 
     def _presentation_stale(self, request_id: int, result: dict[str, Any] | None = None) -> bool:
         if request_id < self._latest_item_request_id:
@@ -435,6 +439,14 @@ class OverlayWindow(QWidget):
     def show_titled_error(self, request_id: int, title: str, message: str) -> None:
         """LANG-01: an error that carries its own headline (e.g. unsupported language)."""
         self.show_error(request_id, message, title=title)
+
+    def show_notice(self, request_id: int, title: str, message: str) -> None:
+        """A confirmation of a key press; it closes by itself."""
+        self.show_error(request_id, message, title=title)
+        if self._latest_item_request_id != request_id or not self._visibility.requested_visible:
+            return
+        self._panel.show_notice(title, message)
+        self._auto_hide_timer.start(NOTICE_AUTO_HIDE_MS)
 
     def show_error(
         self,

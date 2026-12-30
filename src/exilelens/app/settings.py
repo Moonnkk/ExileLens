@@ -19,9 +19,11 @@ ONBOARDING_VERSION = 1
 DEFAULT_PRICE_CHECK_HOTKEY = "shift+c"
 DEFAULT_REFINE_PRICE_HOTKEY = "ctrl+shift+r"
 DEFAULT_COPIED_ITEM_HOTKEY = "alt+shift+c"
+DEFAULT_EQUIPPED_ITEM_HOTKEY = "alt+e"
 # Bumped when the first-run statement of what ExileLens reads and sends to the game changes (app/input_notice.py).
 # 2: says that copied items are also checked without a key press while automatic checks are on.
-INPUT_NOTICE_VERSION = 2
+# 3: the "I'm wearing this" shortcut sends one Ctrl+C too and remembers the item text until the app closes.
+INPUT_NOTICE_VERSION = 3
 DEFAULT_POB_PATH = (os.environ.get("POB2_PATH") or "").strip()
 APP_DATA_DIRECTORY = "ExileLens"
 LEGACY_APP_DATA_DIRECTORY = "poe2-value-overlay"
@@ -175,6 +177,8 @@ class AppSettings:
     price_check_refine_hotkey: str = DEFAULT_REFINE_PRICE_HOTKEY
     # "Check copied item": one key press reads the clipboard once (for Copy Item on the trade site). Sends nothing.
     copied_item_hotkey: str = DEFAULT_COPIED_ITEM_HOTKEY
+    # "I'm wearing this": remembers the hovered item as worn gear (app/controller_gear.py).
+    equipped_item_hotkey: str = DEFAULT_EQUIPPED_ITEM_HOTKEY
     # ON by default (owner decision 2026-12-14): Copy Item on the in-game market or the trade site opens the Item Check
     # tooltip without a key press. The player can turn it off in Settings; while off, ExileLens has no clipboard listener
     # and reads the clipboard only for a shortcut the player presses.
@@ -325,6 +329,7 @@ class AppSettings:
                 data.get("copied_item_hotkey"),
                 item_check_hotkey=_normalize_price_check_hotkey(data.get("price_check_hotkey"), version=version),
             ),
+            equipped_item_hotkey=_normalize_equipped_item_hotkey(data, version=version),
             # Schema 26 turns automatic checks back on for every older profile: 1.1.2-1.1.4 wrote the then off default
             # into every settings file, so a stored False there is not a choice the player can be told apart from.
             passive_clipboard_capture=(True if version < 26 else _as_bool(data.get("passive_clipboard_capture"), True)),
@@ -545,6 +550,19 @@ def _normalize_copied_item_hotkey(raw: Any, *, item_check_hotkey: str) -> str:
         logging.getLogger(__name__).warning("invalid stored copied-item hotkey; using %s", default)
         return default
     return canonical
+
+
+def _normalize_equipped_item_hotkey(data: dict[str, Any], *, version: int) -> str:
+    """The stored "I'm wearing this" chord, or the first default no other shortcut uses."""
+    from exilelens.platform.windows.hotkey_binding import validate_hotkey
+
+    item_check = _normalize_price_check_hotkey(data.get("price_check_hotkey"), version=version)
+    taken = {item_check, _normalize_copied_item_hotkey(data.get("copied_item_hotkey"), item_check_hotkey=item_check)}
+    for chord in (data.get("equipped_item_hotkey"), DEFAULT_EQUIPPED_ITEM_HOTKEY, "alt+shift+e", "ctrl+shift+e"):
+        canonical, error = validate_hotkey(str(chord or "").strip().lower(), refine_hotkey=DEFAULT_REFINE_PRICE_HOTKEY)
+        if not error and canonical not in taken:
+            return canonical
+    return DEFAULT_EQUIPPED_ITEM_HOTKEY
 
 
 def _normalize_price_check_hotkey(raw: Any, *, version: int) -> str:

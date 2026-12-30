@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QPoint, Signal
 
-from exilelens.app.baseline_capture import CaptureInputs, capture_baseline
+from exilelens.app.baseline_capture import BaselineCapture, CaptureInputs, capture_baseline
 from exilelens.app.build_revision import read_build_revision
 from exilelens.app.settings import BaselineMode
 from exilelens.build_source import BuildSource
@@ -439,6 +439,18 @@ class _EvaluationWorker(QObject):
             return
         self.finished_prewarm.emit(request.request_id, warmed, None)
 
+    @staticmethod
+    def _load_and_capture(request: BaselineLoadRequest, load: Callable[[], None]) -> BaselineCapture:
+        from exilelens.app.worn_gear_load import load_with_worn_gear
+
+        return load_with_worn_gear(
+            request.engine,
+            path=request.path,
+            context=request.context,
+            load=load,
+            capture=lambda: capture_baseline(request.engine, request.inputs),
+        )
+
     def run_baseline_load(self, request: BaselineLoadRequest) -> None:
         """Run the engine half of a build load on the PoB lane and hand a plain capture to the UI thread."""
         extras: dict[str, Any] = {}
@@ -449,9 +461,9 @@ class _EvaluationWorker(QObject):
         }
         try:
             self.invalidate_baseline_caches()
-            if request.prepare is not None:
-                request.prepare(request.engine, extras)
-            capture = capture_baseline(request.engine, request.inputs)
+            capture = self._load_and_capture(
+                request, lambda: request.prepare(request.engine, extras) if request.prepare is not None else None
+            )
         except Exception as exc:  # noqa: BLE001 - every job reports exactly once
             # PB-04: the load's own error is what the controller acts on. A worker that died or was stopped during this
             # load is not asked to roll back: that could only fail with "not running", which hides the cause and makes
@@ -460,8 +472,8 @@ class _EvaluationWorker(QObject):
                 self.finished_baseline.emit(request.request_id, {"extras": extras, "request_meta": meta}, exc)
                 return
             try:
-                request.rollback(request.engine, extras, exc)
-                capture = capture_baseline(request.engine, request.inputs)
+                rollback, error = request.rollback, exc
+                capture = self._load_and_capture(request, lambda: rollback(request.engine, extras, error))
             except Exception as restore_error:  # noqa: BLE001 - reported with the load's own error below
                 logger.warning(
                     "build_rollback_failed request_id=%s reason=%s", request.request_id, error_log_text(restore_error)

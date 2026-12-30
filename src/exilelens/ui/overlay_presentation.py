@@ -91,6 +91,7 @@ class ItemOverlayPanel(QWidget):
         header = QHBoxLayout()
         header.setSpacing(8)
         self._name = QLabel(APP_NAME)
+        self._name.setTextFormat(Qt.TextFormat.PlainText)  # an item name comes from copied text
         self._name.setObjectName("nameLabel")
         self._name.setWordWrap(True)
         self._rarity = QLabel("")
@@ -131,6 +132,7 @@ class ItemOverlayPanel(QWidget):
         self._weapon_set_hint.clicked.connect(self._on_weapon_set_hint)
         self._weapon_set_hint.hide()
         self._compared_with = QLabel("")
+        self._compared_with.setTextFormat(Qt.TextFormat.PlainText)
         self._compared_with.setObjectName("compactNote")
         self._compared_with.setWordWrap(True)
         self._compared_with.hide()
@@ -363,6 +365,7 @@ class ItemOverlayPanel(QWidget):
         self._analyzing.setObjectName("analyzingLabel")
         self._analyzing.hide()
         self._error = QLabel("")
+        self._error.setTextFormat(Qt.TextFormat.PlainText)  # names in it come from copied text
         self._error.setObjectName("errorLabel")
         self._error.hide()
 
@@ -768,10 +771,16 @@ class ItemOverlayPanel(QWidget):
         if structured_hint:
             body = f"{message}\n\n{structured_hint}"
         self._error.setText(body)
+        self._error.setStyleSheet("")
         self._error.show()
         self._retry.setVisible(retry)
         self._footer.hide()
         self._search_line.hide()
+
+    def show_notice(self, title: str, message: str) -> None:
+        """A confirmation in the place of an error, without its warning color."""
+        self.show_error(message, title=title)
+        self._error.setStyleSheet("color: #e4d8c4;")
 
     def show_timeout(self) -> None:
         """Non-terminal slow feedback; a late worker result still replaces this.
@@ -792,6 +801,7 @@ class ItemOverlayPanel(QWidget):
             "Path of Building is taking longer than usual. Builds with many Jewel "
             "sockets can take longer to evaluate."
         )
+        self._error.setStyleSheet("")
         self._error.show()
         self._retry.hide()
         self._footer.hide()

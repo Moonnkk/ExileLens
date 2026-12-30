@@ -802,6 +802,7 @@ class ExileLensApp:
                 self.controller.copied_item_hotkey.start()
             else:
                 self.controller.copied_item_hotkey.stop()
+                self.controller.equipped_gear.stop()
         dismiss = self.controller.item_dismiss if self.controller else None
         if dismiss is None:
             return
@@ -818,6 +819,8 @@ class ExileLensApp:
                     self.controller.price_check_hotkey.hook.hotkey,
                     self.controller.price_check_hotkey.hook_registered,
                 )
+            # After the Item Check hook, whose view of the held keys the capture relies on.
+            self.controller.equipped_gear.start()
         elif self.controller:
             self.controller.price_check_hotkey.stop()
 
@@ -844,6 +847,7 @@ class ExileLensApp:
         self.controller.evaluation_finished.connect(self._on_eval_finished)
         self.controller.evaluation_error.connect(self._on_evaluation_error)
         self.controller.evaluation_titled_error.connect(self.overlay.show_titled_error)
+        self.controller.evaluation_notice.connect(self.overlay.show_notice)
         self.controller.presentation_invalidated.connect(self._on_presentation_invalidated)
         self.controller.last_result_rescored.connect(self._on_result_rescored)
         self.controller.upgrade_path_updated.connect(self._on_upgrade_path_updated)
@@ -1578,6 +1582,7 @@ class ExileLensApp:
             self._shutdown_step("price_check_capture", self.controller.price_check_capture.shutdown)
             self._shutdown_step("price_check_hotkey", self.controller.price_check_hotkey.stop)
             self._shutdown_step("copied_item_hotkey", self.controller.copied_item_hotkey.stop)
+            self._shutdown_step("equipped_item_hotkey", self.controller.equipped_gear.stop)
             self._shutdown_step("refine_price_hotkey", self.controller.refine_price_hotkey.stop)
             self._shutdown_step("item_dismiss", self.controller.item_dismiss.stop)
         if self.clipboard:

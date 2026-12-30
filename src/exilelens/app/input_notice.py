@@ -32,6 +32,7 @@ def input_notice_sections(settings: Any = None) -> list[tuple[str, tuple[str, ..
     """(heading, bullets) for the dialog and for Settings."""
     item_check = _chord(settings, "price_check_hotkey", "Shift + C")
     copied = _chord(settings, "copied_item_hotkey", "Alt + Shift + C")
+    worn = _chord(settings, "equipped_item_hotkey", "Alt + E")
     automatic = bool(getattr(settings, "passive_clipboard_capture", False))
     return [
         (
@@ -42,6 +43,15 @@ def input_notice_sections(settings: Any = None) -> list[tuple[str, tuple[str, ..
                 "ExileLens then reads the clipboard once.",
                 "To notice the shortcut, ExileLens uses a Windows keyboard hook while it runs. Other keys are "
                 "not recorded, stored or sent anywhere.",
+            ),
+        ),
+        (
+            f"I'm wearing this ({worn})",
+            (
+                "Works only while Path of Exile 2 is the active window, on the item under your cursor.",
+                "One press sends one Ctrl+C to the game and reads the clipboard once, like Item Check.",
+                "The item's text is kept in memory until ExileLens closes, so later checks compare with it. To forget it "
+                "earlier: Settings \u2192 Hotkey \u2192 I'm wearing this.",
             ),
         ),
         (
@@ -67,8 +77,8 @@ def input_notice_sections(settings: Any = None) -> list[tuple[str, tuple[str, ..
             "What ExileLens does not do",
             (
                 "It does not read the game's memory, screen or log files.",
-                "It does not click, move items or type for you. The one Ctrl+C per Item Check press is the only "
-                "input it sends.",
+                "It does not click, move items or type for you. One Ctrl+C per press of Item Check or I'm wearing "
+                "this is the only input it sends.",
                 "It does not contact the trade site or use your Path of Exile account.",
                 "Items are evaluated on this PC with Path of Building.",
             ),

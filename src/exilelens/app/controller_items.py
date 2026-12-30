@@ -328,6 +328,17 @@ class ItemCheckMixin:
         self._begin_eval_feedback(request_id)
         return request_id
 
+    def show_capture_notice(self, capture_id: int | None, title: str, message: str) -> int:
+        """Tell the player what a capture did that was no Item Check ("I'm wearing this"). Nothing is recorded."""
+        request_id = self.lane.next_request_id()
+        self._latest_request_id = request_id
+        captured = self._owned_capture_anchor
+        if captured is not None and captured[0] == capture_id:
+            self._remember_anchor(request_id, captured[1])
+        self.evaluation_started.emit(request_id)
+        self.evaluation_notice.emit(request_id, title, message)
+        return request_id
+
     def fail_owned_capture(self, capture_id: int | None, message: str, *, expected_refusal: bool = True) -> int:
         """An owned Shift+C capture failed: show it as a new Item Check's error. Returns that check's request id.
 
@@ -894,6 +905,7 @@ class ItemCheckMixin:
         pro = self.item_check_settings()
         # Source context only (never scoring/verdict/quality); set after the evaluation cache store.
         result["build_freshness"] = self._item_check_build_freshness()
+        result["worn_gear"] = self.equipped_gear.overlay_info()
         # R1: explanation context only, from an already cached analysis; never starts one and never touches the outcome.
         result["build_context"] = self._item_check_build_context(result)
         result = self.enrichment.apply_optional_presentation_enrichment(result, pro, request_id=request_id)

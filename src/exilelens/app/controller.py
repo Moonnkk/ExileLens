@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import os
 import threading
@@ -32,7 +33,11 @@ from exilelens.price_check.panel_edits import apply_panel_edits
 from exilelens.app.copied_item_hotkey import CopiedItemHotkeyController
 from exilelens.app.price_check_hotkey import PriceCheckHotkeyController
 from exilelens.app.refine_price_hotkey import RefinePriceHotkeyController
-from exilelens.app.settings import DEFAULT_COPIED_ITEM_HOTKEY, DEFAULT_PRICE_CHECK_HOTKEY
+from exilelens.app.settings import (
+    DEFAULT_COPIED_ITEM_HOTKEY,
+    DEFAULT_EQUIPPED_ITEM_HOTKEY,
+    DEFAULT_PRICE_CHECK_HOTKEY,
+)
 from exilelens.app.modules.registry import FeatureModule, is_enabled
 from exilelens.app.progress import OperationProgressHub, OperationStatus
 from exilelens.price_check.diagnostic_mode import is_market_only_mode
@@ -66,6 +71,7 @@ from exilelens.app.controller_lane import PobLane, ProgressTracker, forward, for
 from exilelens.app.controller_build import BuildMixin
 from exilelens.app.controller_items import ItemCheckMixin
 from exilelens.app.controller_enrichment import EnrichmentFeature
+from exilelens.app.controller_gear import EquippedGearFeature
 from exilelens.app.controller_history import HistoryFeature
 from exilelens.app.controller_analysis import AnalysisFeature
 from exilelens.app.controller_upgrades import UpgradesFeature
@@ -100,6 +106,8 @@ class EvaluationController(
     evaluation_error = Signal(int, str)
     # LANG-01: errors that need their own headline instead of "Could not analyze".
     evaluation_titled_error = Signal(int, str, str)
+    #: A confirmation with its own headline ("I'm wearing this"): shown like an error, but it is none.
+    evaluation_notice = Signal(int, str, str)
     evaluation_warming = Signal(int)
     evaluation_timeout = Signal(int)
     analyzing = Signal(int)
@@ -318,8 +326,10 @@ class EvaluationController(
         worker.market_progress.connect(self.market.on_market_progress)
         worker.gear_progress.connect(self.market.on_gear_progress)
         self.item_dismiss = ItemDismissController(self)
+        capture_ids = itertools.count(1)
         self.price_check_hotkey = PriceCheckHotkeyController(
             self,
+            next_capture_id=lambda: next(capture_ids),
             hotkey=str(settings.price_check_hotkey or DEFAULT_PRICE_CHECK_HOTKEY),
             release_wait_ms=int(settings.price_check_release_wait_ms or 500),
         )
@@ -352,9 +362,24 @@ class EvaluationController(
         )
         self._chain_signals(self.price)
         self.price_check_capture.capture_started.connect(self.price.on_capture_started)
-        self.price_check_capture.capture_ready.connect(self.price.on_capture_ready)
+        self.price_check_capture.capture_ready.connect(self._on_capture_ready)
         self.price_check_capture.capture_failed.connect(self.price.on_capture_failed)
         self.price_check_capture.capture_not_item.connect(self.price.on_capture_not_item)
+        #: "I'm wearing this": the gear Item Check compares with.
+        self.equipped_gear = EquippedGearFeature(
+            settings=self.settings,
+            host=self,
+            capture=self.price_check_capture,
+            hotkey=PriceCheckHotkeyController(
+                self,
+                hotkey=str(settings.equipped_item_hotkey or DEFAULT_EQUIPPED_ITEM_HOTKEY),
+                release_wait_ms=int(settings.price_check_release_wait_ms or 500),
+                primary=False,
+                next_capture_id=lambda: next(capture_ids),
+            ),
+            parent=self,
+        )
+        self.build_load_finished.connect(self.equipped_gear.on_build_load_finished)
         #: Optional post-paint enrichment: upgrade path, build decomposition and market evidence.
         self.enrichment = EnrichmentFeature(
             settings=self.settings,
@@ -513,6 +538,11 @@ class EvaluationController(
     def _on_price_check_capture_failed(self, request_id: int, message: str) -> None:
         """An owned Shift+C capture failed before Item Check could start (also called by the app shell)."""
         self.price.on_capture_failed(request_id, message)
+
+    def _on_capture_ready(self, capture_id: int, text: str, anchor: object, sequence: object) -> None:
+        """One copied item, handed to the shortcut that asked for it."""
+        owner = self.equipped_gear if self.equipped_gear.owns_capture(capture_id) else self.price
+        owner.on_capture_ready(capture_id, text, anchor, sequence)
 
     def _chain_signals(self, feature: QObject) -> None:
         """Re-emit every signal a feature declares on the facade signal of the same name."""
@@ -927,6 +957,7 @@ class EvaluationController(
         self.price_check_capture.shutdown()
         self.price_check_hotkey.stop()
         self.copied_item_hotkey.stop()
+        self.equipped_gear.stop()
         self.history.close_all_pinned_windows()
         self._heartbeat_timer.stop()
         # Before the worker is stopped: that can wait for a call in flight, and the player may end the process meanwhile.

@@ -22,6 +22,7 @@ from exilelens.build_sources import (
     LocalPobBuildSource,
     PobEngineInput,
     local_input_from_snapshot,
+    refreshed_freshness,
 )
 from exilelens.config import PobConfig, load_config, pob_manifest_digest
 from exilelens.tooltip_perf import perf_enabled
@@ -557,7 +558,10 @@ class Engine:
                 or loaded.sha256 != source.sha256 or getattr(self, "_needs_reparse", False)):
             return False
         self._loaded_source = source
-        self._loaded_revision = BuildRevision(revision.token, f"{source.mtime_ns}:{source.size}")
+        self._loaded_revision = BuildRevision(
+            revision.token,
+            refreshed_freshness(revision.freshness_token, mtime_ns=source.mtime_ns, size=source.size),
+        )
         self._last_load_reloaded = False
         return True
 

@@ -88,8 +88,10 @@ class PriceCheckHotkeyHook(QObject):
         *,
         hotkey: str = DEFAULT_PRICE_CHECK_HOTKEY,
         hotkey_id: int = PRICE_CHECK_HOTKEY_ID,
+        primary: bool = True,
     ) -> None:
         super().__init__(parent)
+        self._primary = bool(primary)
         self._registered = False
         self._filter: _HotkeyNativeFilter | None = None
         self._hotkey = hotkey
@@ -136,7 +138,7 @@ class PriceCheckHotkeyHook(QObject):
                     self._install_error = str(exc)
                     self.install_changed.emit(False, self._install_error)
                     return False
-                self._low_level = LowLevelKeyboardHook(binding, self)
+                self._low_level = LowLevelKeyboardHook(binding, self, primary=self._primary)
                 self._low_level.triggered.connect(self.triggered)
                 self._low_level.binding_released.connect(self.binding_released)
                 self._low_level.tested.connect(self.tested)

@@ -100,6 +100,12 @@ from exilelens.app.input_notice import NON_AFFILIATION_NOTICE  # noqa: E402
 
 COPIED_HOTKEY_LABEL = "Check copied item"
 COPIED_HOTKEY_HELPER = "After Copy Item on the trade site. One press reads the clipboard once; nothing is sent to the game."
+EQUIPPED_HOTKEY_LABEL = "I'm wearing this"
+EQUIPPED_HOTKEY_TAKEN = "That shortcut is already used by I'm wearing this."
+EQUIPPED_HOTKEY_HELPER = (
+    "Press it once on each item you wear. Item Check then compares with those items, until ExileLens closes, you select "
+    "another build or loadout, or the item in that slot of your saved build changes."
+)
 PASSIVE_CAPTURE_LABEL = "Check copied items automatically"
 PASSIVE_CAPTURE_HELPER = (
     "On by default: Copy Item opens the check without a key press. While on, ExileLens reads the clipboard every time "
@@ -304,6 +310,15 @@ class SettingsPage(ColumnPage):
         self._copied_hotkey_status = WrapLabel("")
         self._copied_hotkey_status.setObjectName("helperText")
         self._copied_hotkey_status.setVisible(False)
+        self._equipped_hotkey_label = KeycapDisplay(hotkey_display(settings.equipped_item_hotkey) or "—")
+        self._equipped_status = WrapLabel("")
+        self._equipped_status.setObjectName("helperText")
+        self._equipped_status.setTextFormat(Qt.TextFormat.PlainText)  # item names come from copied text
+        self._worn_items = QWidget()
+        self._worn_items.setObjectName("wornItems")
+        self._worn_items_layout = QVBoxLayout(self._worn_items)
+        self._worn_items_layout.setContentsMargins(0, 0, 0, 0)
+        self._worn_items_layout.setSpacing(2)
         # On by default: check a copied item without a key press (starts the clipboard listener).
         self._passive_capture = ThemedSwitch(PASSIVE_CAPTURE_LABEL)
         self._passive_capture.setAccessibleName(PASSIVE_CAPTURE_LABEL)
@@ -545,6 +560,24 @@ class SettingsPage(ColumnPage):
         row.add_control(self._change_hotkey_btn)
         row.add_control(self._test_hotkey_btn)
         section.add_row(row)
+
+        self._change_equipped_hotkey_btn = make_button("Change", "secondary", compact=True)
+        self._change_equipped_hotkey_btn.setObjectName("changeEquippedItemHotkey")
+        self._change_equipped_hotkey_btn.clicked.connect(self._change_equipped_hotkey)
+        self._forget_gear_btn = make_button("Forget all", "tertiary", compact=True)
+        self._forget_gear_btn.setObjectName("forgetWornGear")
+        self._forget_gear_btn.clicked.connect(self._forget_worn_gear)
+        row = SettingsRow(EQUIPPED_HOTKEY_LABEL, EQUIPPED_HOTKEY_HELPER)
+        row.add_left(self._equipped_status)
+        row.add_left(self._worn_items)
+        row.add_control(self._equipped_hotkey_label)
+        row.add_control(self._change_equipped_hotkey_btn)
+        row.add_control(self._forget_gear_btn)
+        section.add_row(row)
+        gear = getattr(self.controller, "equipped_gear", None)
+        if gear is not None:
+            gear.gear_changed.connect(self._sync_equipped_status)
+        self._sync_equipped_status()
 
         self._change_copied_hotkey_btn = make_button("Change", "secondary", compact=True)
         self._change_copied_hotkey_btn.setObjectName("changeCopiedItemHotkey")
@@ -1032,9 +1065,10 @@ class SettingsPage(ColumnPage):
         from exilelens.platform.windows.hotkey_binding import validate_hotkey
 
         copied, _error = validate_hotkey(str(self.settings.copied_item_hotkey or ""))
+        taken = {copied: "That shortcut is already used by Check copied item."} if copied else {}
         dialog = HotkeyCaptureDialog(
             self.settings.price_check_refine_hotkey, self,
-            taken={copied: "That shortcut is already used by Check copied item."} if copied else None,
+            taken={**taken, self.settings.equipped_item_hotkey: EQUIPPED_HOTKEY_TAKEN},
         )
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.binding:
             return
@@ -1055,8 +1089,9 @@ class SettingsPage(ColumnPage):
         from exilelens.platform.windows.hotkey_binding import hotkey_display, validate_hotkey
 
         item_check, _error = validate_hotkey(self.settings.price_check_hotkey)
+        taken = {item_check: COLLISION_MESSAGE} if item_check else {}
         dialog = HotkeyCaptureDialog("", self, title="Change the Check copied item shortcut",
-                                     taken={item_check: COLLISION_MESSAGE} if item_check else None)
+                                     taken={**taken, self.settings.equipped_item_hotkey: EQUIPPED_HOTKEY_TAKEN})
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.binding:
             return
         self.settings.copied_item_hotkey = dialog.binding
@@ -1064,6 +1099,69 @@ class SettingsPage(ColumnPage):
         self.controller.copied_item_hotkey.reconfigure(dialog.binding)
         self._copied_hotkey_label.setText(hotkey_display(dialog.binding))
         self._sync_copied_hotkey_status()
+
+    def _change_equipped_hotkey(self) -> None:
+        from exilelens.platform.windows.hotkey_binding import hotkey_display
+
+        dialog = HotkeyCaptureDialog(
+            self.settings.price_check_refine_hotkey, self, title="Change the I'm wearing this shortcut",
+            taken={
+                self.settings.price_check_hotkey: "That shortcut is already used by Item Check.",
+                self.settings.copied_item_hotkey: "That shortcut is already used by Check copied item.",
+            },
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.binding:
+            return
+        self.settings.equipped_item_hotkey = dialog.binding
+        save_settings(self.settings)
+        self.controller.equipped_gear.reconfigure(dialog.binding)
+        self._equipped_hotkey_label.setText(hotkey_display(dialog.binding))
+        self._sync_equipped_status()
+
+    def _forget_worn_gear(self) -> None:
+        self.controller.equipped_gear.forget_all()
+
+    def _show_worn_items(self, items: tuple[tuple[str, str], ...], unused: tuple[str, ...]) -> None:
+        from exilelens.equipped_gear import item_name, slot_label
+
+        layout = self._worn_items_layout
+        while layout.count():
+            old = layout.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()  # it may hold the button whose click is handled right now
+        for slot, raw in items:
+            label = slot_label(slot)
+            line = QWidget(self._worn_items)
+            row = QHBoxLayout(line)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            text = WrapLabel(f"{label}: {item_name(raw)}" + (" (not usable in this build)" if slot in unused else ""))
+            text.setObjectName("helperText")
+            text.setTextFormat(Qt.TextFormat.PlainText)
+            button = make_button("Forget", "tertiary", compact=True)
+            button.setObjectName("forgetWornItem")
+            button.setAccessibleName(f"Forget {label}")
+            button.clicked.connect(lambda _checked=False, slot=slot: self.controller.equipped_gear.forget((slot,)))
+            row.addWidget(text, 1)
+            row.addWidget(button)
+            layout.addWidget(line)
+        self._worn_items.setVisible(bool(items))
+
+    def _sync_equipped_status(self) -> None:
+        """What is remembered, one row per item, or why the shortcut is off."""
+        from exilelens.equipped_gear import EquippedGear
+
+        gear = getattr(self.controller, "equipped_gear", None)
+        worn = gear.remembered if gear is not None else EquippedGear()
+        error = str(gear.error) if gear is not None else ""
+        self._show_worn_items(worn.items, gear.unused_slots if gear is not None else ())
+        self._forget_gear_btn.setEnabled(bool(worn))
+        remembered = "Remembered as worn:" if worn else (
+            "Nothing remembered: Item Check compares with the gear saved in your build."
+        )
+        problem = str(gear.last_problem) if gear is not None else ""
+        self._equipped_status.setText(error or "\n".join(line for line in (problem, remembered) if line))
+        self._equipped_status.setStyleSheet(f"color: {theme.WARN};" if error else "")
 
     def _sync_copied_hotkey_status(self) -> None:
         """Say why the shortcut is off (another program holds the chord, or it equals the Item Check chord)."""

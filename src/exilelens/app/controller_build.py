@@ -642,8 +642,24 @@ class BuildMixin:
             source.mtime_ns,
             reloading,
         )
+        self.equipped_gear.before_build_load(resolved, source.data)
         self._begin_reload_transaction(resolved, context, reloading=reloading)
         return _BuildLoadPlan(source=source, same_build=same_build, reloading=reloading, started=started), ""
+
+    def reload_with_worn_gear(self) -> bool:
+        """Load the current build again because the published worn gear changed. False when no load was started.
+
+        Without an engine there is nothing to do: the build is loaded, with the gear, once the engine is up. A load it
+        replaces keeps its fallback build.
+        """
+        path = str(self.build_info.path or "")
+        if not path or (self.lane.engine is None and self._recovery_reload is None):
+            return False
+        replaced = [job for job in self._baseline_jobs.values() if job.generation == self._baseline_generation]
+        self.load_build_async(
+            path, context=self.build_info.context or None, fallback=replaced[-1].fallback if replaced else None
+        )
+        return self.build_load_pending
 
     def load_build_async(
         self,
@@ -807,6 +823,7 @@ class BuildMixin:
         self.settings.selected_loadout = name
         path, context = self.build_info.path, self.build_info.context
         follow_loadout = bool(self.settings.item_set_follow_loadout)
+        self.equipped_gear.before_build_switch()
         self._begin_reload_transaction(path, context, reloading=True)
 
         def prepare(engine: Any, extras: dict[str, Any]) -> None:
@@ -849,6 +866,7 @@ class BuildMixin:
         self.settings.selected_item_set_id = canonical_item_set_id(item_set_id)
         selected = self.settings.selected_item_set_id
         path, context = self.build_info.path, self.build_info.context
+        self.equipped_gear.before_build_switch()
         self._begin_reload_transaction(path, context, reloading=True)
 
         def prepare(engine: Any, extras: dict[str, Any]) -> None:
@@ -1019,6 +1037,8 @@ class BuildMixin:
         )
         reason = f"Path of Building stopped while loading the new version and was restarted ({message})."
         self._attempt_recovery(error)
+        # After the recovery began (it dismisses the overlay) and before the new worker loads anything.
+        self.equipped_gear.on_worker_died_loading()
         if self._recovery_reload is None:
             # No replacement worker could be started: the state already says so; the request still gets its answer.
             self.build_load_finished.emit(False, job.path, message)

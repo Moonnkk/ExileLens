@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
@@ -72,9 +72,15 @@ class PriceCheckHotkeyController(QObject):
         *,
         hotkey: str = DEFAULT_PRICE_CHECK_HOTKEY,
         release_wait_ms: int | None = None,
+        primary: bool = True,
+        next_capture_id: Callable[[], int] | None = None,
     ) -> None:
+        """``primary=False``: a second shortcut next to Item Check. Both hand their captures to the same coordinator,
+        so they take their capture ids from the same ``next_capture_id``."""
         super().__init__(parent)
-        self._hook = PriceCheckHotkeyHook(self, hotkey=hotkey)
+        self._primary = bool(primary)
+        self._next_capture_id = next_capture_id or self._count_capture
+        self._hook = PriceCheckHotkeyHook(self, hotkey=hotkey, primary=self._primary)
         self._controller: Any | None = None
         self._active = False
         self._release_poll_ms = max(100, int(release_wait_ms or DEFAULT_RELEASE_WATCHDOG_MS))
@@ -96,6 +102,9 @@ class PriceCheckHotkeyController(QObject):
         self._hook.seen_not_poe.connect(self._on_seen_not_poe, Qt.ConnectionType.QueuedConnection)
         self._last_received = ""
         self._last_not_poe = ""
+
+    def _count_capture(self) -> int:
+        return self._capture_id + 1
 
     @property
     def hook(self) -> PriceCheckHotkeyHook:
@@ -137,7 +146,7 @@ class PriceCheckHotkeyController(QObject):
         was_active = self._active
         self._hook.stop()
         self._hook.deleteLater()
-        self._hook = PriceCheckHotkeyHook(self, hotkey=hotkey)
+        self._hook = PriceCheckHotkeyHook(self, hotkey=hotkey, primary=self._primary)
         self._hook.triggered.connect(self._on_hotkey, Qt.ConnectionType.QueuedConnection)
         self._hook.binding_released.connect(self._on_binding_released, Qt.ConnectionType.QueuedConnection)
         self._hook.tested.connect(self.hotkey_tested, Qt.ConnectionType.QueuedConnection)
@@ -202,7 +211,7 @@ class PriceCheckHotkeyController(QObject):
                 **_foreground_diag_fields(hotkey_match),
             )
             return
-        self._capture_id += 1
+        self._capture_id = self._next_capture_id()
         capture_id = self._capture_id
         log_capture_phase(
             CapturePhase.HOTKEY_RECEIVED,
@@ -221,7 +230,7 @@ class PriceCheckHotkeyController(QObject):
 
         self._cancel_release_wait(reset_capture_id=False)
         if capture_id is None:
-            self._capture_id += 1
+            self._capture_id = self._next_capture_id()
             capture_id = self._capture_id
         self._pending_anchor = anchor
         self._release_capture_id = capture_id

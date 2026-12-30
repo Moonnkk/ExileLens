@@ -156,9 +156,12 @@ class LowLevelKeyboardHook(QObject):
     seen_not_poe = Signal()
     install_changed = Signal(bool, str)
 
-    def __init__(self, binding: HotkeyBinding, parent: QObject | None = None) -> None:
+    def __init__(self, binding: HotkeyBinding, parent: QObject | None = None, *, primary: bool = True) -> None:
         super().__init__(parent)
         self.binding = binding
+        #: The Item Check hook. A second hook only looks for its own chord: the modifier state used before a copy and
+        #: the note of the player's own Ctrl+C come from the primary one.
+        self._primary = bool(primary)
         self.matcher = KeyboardMatcher(binding)
         self.chord_tracker = HotkeyChordTracker(binding)
         self._foreground = PoeForegroundCache()
@@ -194,8 +197,9 @@ class LowLevelKeyboardHook(QObject):
             return True
         if self._thread is not None and self._thread.is_alive():
             return False  # its hook was dropped and could not be set again yet: the running thread keeps trying
-        global _ACTIVE_CHORD_TRACKER
-        _ACTIVE_CHORD_TRACKER = self.chord_tracker
+        if self._primary:
+            global _ACTIVE_CHORD_TRACKER
+            _ACTIVE_CHORD_TRACKER = self.chord_tracker
         if user32 is None or kernel32 is None:
             self.install_error = "Low-level keyboard hooks require Windows."
             self.install_changed.emit(False, self.install_error)
@@ -227,7 +231,7 @@ class LowLevelKeyboardHook(QObject):
         active = self._poe_in_front() if poe_foreground is None else bool(poe_foreground)
         test_mode = self._test_mode
         with self.chord_tracker.lock:
-            if is_down and int(vk) == 0x43 and "ctrl" in _modifiers_from_tracker(self.chord_tracker):
+            if self._primary and is_down and int(vk) == 0x43 and "ctrl" in _modifiers_from_tracker(self.chord_tracker):
                 if int(extra_info) != EXILELENS_INJECT_TAG:
                     note_foreign_ctrl_c_copy("injected" if injected else "physical")
             released = self.chord_tracker.observe(vk=int(vk), is_down=bool(is_down))

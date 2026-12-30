@@ -201,7 +201,10 @@ def _verdict_header(model: dict[str, Any], outcome: dict[str, Any]) -> dict[str,
     if not replacing and paired_offhand_cleared and paired_offhand_name:
         replacing = f"Also removes {paired_offhand_name}"
     if replacing:
-        lines.append(replacing)
+        from exilelens.items.compact_tooltip import worn_gear_note
+
+        note = worn_gear_note(model.get("worn_gear"), slot)
+        lines.append(f"{replacing} ({note})" if note else replacing)
     if not lines:
         return None
     return {"id": "verdict_header", "title": "VERDICT", "lines": lines, "score_secondary": True}

@@ -848,6 +848,30 @@ def replacing_line(model: dict[str, Any]) -> str:
     return compared
 
 
+def compared_slot(model: dict[str, Any]) -> str:
+    """PoB slot of the item the compact line names."""
+    choices = _replacement_choices(model)
+    best: dict[str, Any] = {}
+    if len(choices) > 1:
+        best = next((item for item in choices if item.get("selected") or item.get("best")), choices[0])
+    return str(best.get("slot") or (model.get("evaluation_outcome") or {}).get("replacement_slot") or "").strip()
+
+
+def worn_gear_note(worn_gear: Any, slot: str) -> str:
+    """Whether the compared item is one the player remembered as worn or only what the saved build holds.
+
+    "" when the app does not track worn gear and for slots that are never remembered (jewels, flasks, charms, the
+    other weapon set)."""
+    from exilelens.equipped_gear import SLOTS
+
+    if not isinstance(worn_gear, dict) or slot not in SLOTS:
+        return ""
+    if slot in (worn_gear.get("slots") or []):
+        return "worn"
+    hotkey = str(worn_gear.get("hotkey") or "").strip()
+    return "from saved build" + (f", press {hotkey} on the one you wear" if hotkey else "")
+
+
 def slot_verdict_lines(model: dict[str, Any]) -> list[dict[str, Any]]:
     """One line per legal replacement when more than one slot is in play.
 
@@ -992,7 +1016,8 @@ def apply_compact_tooltip(model: dict[str, Any]) -> None:
     # R5-C: at most two market lines (price/pairing and listed context), only when usable evidence exists.
     model["market_lines"] = list((model.get("market") or {}).get("compact_lines") or [])[:2]
     model["replacing_line"] = replace_line
-    model["compared_with_line"] = replace_line
+    worn_note = worn_gear_note(model.get("worn_gear"), compared_slot(model))
+    model["compared_with_line"] = f"{replace_line} ({worn_note})" if replace_line and worn_note else replace_line
     model["slot_verdict_lines"] = slot_lines
     model["replacement_choices"] = choices
     profile_label = str(
